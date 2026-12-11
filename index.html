@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Sign Language to Text Translator</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@latest/dist/tf.min.js"></script>
+    <script
+        src="https://cdn.jsdelivr.net/npm/@teachablemachine/image@latest/dist/teachablemachine-image.min.js"></script>
+    <style>
+        body {
+            font-family: system-ui, sans-serif;
+            background: #0f172a;
+            color: #f8fafc;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 24px;
+            margin: 0;
+        }
+
+        h1 {
+            margin-bottom: 6px;
+            font-size: 1.6rem;
+        }
+
+        p.sub {
+            color: #94a3b8;
+            margin-top: 0;
+            margin-bottom: 20px;
+        }
+
+        .container {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 24px;
+            justify-content: center;
+            max-width: 900px;
+            width: 100%;
+        }
+
+        .card {
+            background: #1e293b;
+            padding: 20px;
+            border-radius: 12px;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
+        }
+
+        #webcam-container canvas {
+            border-radius: 8px;
+            border: 2px solid #38bdf8;
+        }
+
+        .output-box {
+            width: 360px;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+        }
+
+        .detected {
+            font-size: 1.1rem;
+            color: #38bdf8;
+            margin-bottom: 10px;
+        }
+
+        textarea {
+            width: 100%;
+            height: 140px;
+            background: #0f172a;
+            color: #fff;
+            border: 1px solid #334155;
+            border-radius: 8px;
+            padding: 12px;
+            font-size: 1.2rem;
+            resize: none;
+            box-sizing: border-box;
+        }
+
+        .controls {
+            display: flex;
+            gap: 10px;
+            margin-top: 12px;
+        }
+
+        button {
+            flex: 1;
+            padding: 10px;
+            border: none;
+            border-radius: 8px;
+            font-weight: 600;
+            cursor: pointer;
+            font-size: 0.95rem;
+        }
+
+        .btn-start {
+            background: #22c55e;
+            color: #052e16;
+            margin-bottom: 16px;
+            padding: 12px 24px;
+            font-size: 1rem;
+        }
+
+        .btn-speak {
+            background: #38bdf8;
+            color: #082f49;
+        }
+
+        .btn-clear {
+            background: #ef4444;
+            color: #fff;
+        }
+    </style>
+</head>
+
+<body>
+
+    <h1>Real-Time Sign Language to Text</h1>
+    <p class="sub">Edge AI Browser Inference using TensorFlow.js</p>
+    <button class="btn-start" id="start-btn" onclick="init()">Start Camera & Model</button>
+
+    <div class="container">
+        <div class="card">
+            <div id="webcam-container"></div>
+        </div>
+
+        <div class="card output-box">
+            <div>
+                <div class="detected" id="current-sign">Current Sign: Waiting...</div>
+                <textarea id="sentence-box" placeholder="Translated text will appear here..."></textarea>
+            </div>
+            <div class="controls">
+                <button class="btn-speak" onclick="speakText()">🔊 Speak</button>
+                <button class="btn-clear" onclick="clearText()">Clear</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const MODEL_URL = "./model/";
+        let model, webcam, maxPredictions;
+        let lastWord = "";
+        let holdFrames = 0;
+
+        async function init() {
+            document.getElementById("start-btn").innerText = "Loading Model...";
+            model = await tmImage.load(MODEL_URL + "model.json", MODEL_URL + "metadata.json");
+            maxPredictions = model.getTotalClasses();
+
+            webcam = new tmImage.Webcam(340, 340, true);
+            await webcam.setup();
+            await webcam.play();
+            document.getElementById("start-btn").style.display = "none";
+            document.getElementById("webcam-container").appendChild(webcam.canvas);
+            window.requestAnimationFrame(loop);
+        }
+
+        async function loop() {
+            webcam.update();
+            await predict();
+            window.requestAnimationFrame(loop);
+        }
+
+        async function predict() {
+            const prediction = await model.predict(webcam.canvas);
+            let topClass = "";
+            let highestProb = 0;
+
+            for (let i = 0; i < maxPredictions; i++) {
+                if (prediction[i].probability > highestProb) {
+                    highestProb = prediction[i].probability;
+                    topClass = prediction[i].className;
+                }
+            }
+
+            document.getElementById("current-sign").innerText =
+                `Current Sign: ${topClass} (${(highestProb * 100).toFixed(0)}%)`;
+
+            // Only add word if confidence > 90%, not "Nothing", and held steady for ~20 frames
+            // Add word if confidence >= 80%, not "Nothing", and held steady for 12 frames (~0.4 sec)
+            if (highestProb >= 0.60 && topClass.toLowerCase() !== "nothing") {
+                if (topClass === lastWord) {
+                    holdFrames++;
+                    if (holdFrames === 7) {
+                        const box = document.getElementById("sentence-box");
+                        box.value += topClass + " ";
+                    }
+                } else {
+                    lastWord = topClass;
+                    holdFrames = 1;
+                }
+            } else {
+                holdFrames = 0;
+            }
+        }
+
+        function speakText() {
+            const text = document.getElementById("sentence-box").value;
+            if (!text.trim()) return;
+            const speech = new SpeechSynthesisUtterance(text);
+            window.speechSynthesis.speak(speech);
+        }
+
+        function clearText() {
+            document.getElementById("sentence-box").value = "";
+            lastWord = "";
+        }
+    </script>
+</body>
+
+</html>
